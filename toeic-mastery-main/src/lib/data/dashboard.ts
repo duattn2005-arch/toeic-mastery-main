@@ -28,6 +28,10 @@ export async function getDashboardData(userId: string, pro: boolean) {
     dueVocabulary,
     vocabMistakeAgg,
     vocabularyReminder,
+    fullTests,
+    wrongTotalAgg,
+    weeklyStudySeconds,
+    activityHeatmap,
   ] = await Promise.all([
       db.profile.findUniqueOrThrow({ where: { id: userId } }),
       db.scoreHistory.findFirst({ where: { userId }, orderBy: { recordedAt: "desc" } }),
@@ -63,6 +67,20 @@ export async function getDashboardData(userId: string, pro: boolean) {
         _count: { _all: true },
       }),
       getVocabularyReminder(userId),
+      db.attempt.findMany({
+        where: { userId, status: "SUBMITTED", parts: { isEmpty: true }, questionIds: { isEmpty: true }, test: { isFullTest: true } },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { _count: { select: { answers: { where: { selectedLabel: { not: null } } } } } },
+      }),
+      db.attemptAnswer.count({
+        where: { attempt: { userId, status: "SUBMITTED" }, isCorrect: false },
+      }),
+      db.studySession.aggregate({
+        where: { userId, startedAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, ...REAL_STUDY },
+        _sum: { durationSec: true },
+      }),
+      getActivityHeatmap(userId),
     ]);
 
   // A real full test (not a Part/retry subset, and actually answered —
@@ -70,28 +88,11 @@ export async function getDashboardData(userId: string, pro: boolean) {
   // full test submitted almost blank scores ~10 and means nothing. Until
   // then the dashboard leads with the skills radar.
   const MIN_ANSWERED = 100;
-  const fullTests = await db.attempt.findMany({
-    where: { userId, status: "SUBMITTED", parts: { isEmpty: true }, questionIds: { isEmpty: true }, test: { isFullTest: true } },
-    orderBy: { createdAt: "desc" },
-    take: 20,
-    select: { _count: { select: { answers: { where: { selectedLabel: { not: null } } } } } },
-  });
   const fullTestsDone = fullTests.filter((a) => a._count.answers >= MIN_ANSWERED).length;
-
-  const wrongTotalAgg = await db.attemptAnswer.count({
-    where: { attempt: { userId, status: "SUBMITTED" }, isCorrect: false },
-  });
 
   const vocabularyMistakeRate = wrongTotalAgg > 0 ? (vocabMistakeAgg._count._all ?? 0) / wrongTotalAgg : 0;
 
   const recommendations = pro ? generateRecommendations({ partAccuracies, vocabularyMistakeRate }) : [FREE_RECOMMENDATION];
-
-  const weeklyStudySeconds = await db.studySession.aggregate({
-    where: { userId, startedAt: { gte: new Date(Date.now() - 7 * 86_400_000) }, ...REAL_STUDY },
-    _sum: { durationSec: true },
-  });
-
-  const activityHeatmap = await getActivityHeatmap(userId);
 
   const xp = computeXp(overallStats, profile.streakCount);
   const xpProgress = getXpProgress(xp);

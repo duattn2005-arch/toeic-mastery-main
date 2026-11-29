@@ -1,5 +1,6 @@
 import "server-only";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { db } from "@/lib/db";
 import type { StudyItem } from "@/lib/services/study-game";
 import { VOCAB_COLLECTION_CATEGORIES } from "@/lib/content/vocab-collections";
@@ -169,7 +170,8 @@ export interface VocabularyReminder {
  * Anchored at UTC midnight, not `setHours(0,0,0,0)`: naively zeroing local
  * hours on a `@db.Date` column reads back as the previous calendar day for
  * any positive UTC offset (all of Vietnam) — the Vietnam day, see srsDueCutoff(). */
-export async function getVocabularyReminder(userId: string): Promise<VocabularyReminder> {
+// cache(): the app layout and the dashboard both call this in one render; run its spread-write once.
+export const getVocabularyReminder = cache(async function getVocabularyReminder(userId: string): Promise<VocabularyReminder> {
   await spreadDueReviews(userId);
   const todayStart = srsDueCutoff();
   const tomorrowStart = new Date(todayStart);
@@ -185,7 +187,7 @@ export async function getVocabularyReminder(userId: string): Promise<VocabularyR
   ]);
 
   return { dueTodayCount, dueTomorrowCount, learningCount, masteredCount };
-}
+});
 
 /** Per-topic SRS snapshot: how many of the topic's words the user is
  * tracking, has learned, and has due for review today. */

@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { db } from "@/lib/db";
 import { Prisma, type TestPart } from "@/generated/prisma/client";
 
@@ -87,27 +88,42 @@ export type TestListItem = Awaited<ReturnType<typeof getTestList>>[number];
 
 /** Real number of answered questions (all learners, every attempt status)
  * per test — a bigger, still truthful engagement figure than attempts. */
+// Site-wide counts scan all of attempt_answers; a few minutes stale is fine for a "đã luyện" badge.
+const SITE_STATS_REVALIDATE_SEC = 300;
+
+const getQuestionsPracticedRows = unstable_cache(
+  async (testIds: string[]): Promise<[string, number][]> => {
+    const rows = await db.$queryRaw<{ testId: string; count: bigint }[]>`
+      SELECT a.test_id::text AS "testId", COUNT(*) AS count
+      FROM attempt_answers aa
+      JOIN attempts a ON a.id = aa.attempt_id
+      WHERE aa.selected_label IS NOT NULL
+        AND a.test_id::text IN (${Prisma.join(testIds)})
+      GROUP BY a.test_id
+    `;
+    return rows.map((r) => [r.testId, Number(r.count)]);
+  },
+  ["questions-practiced-by-test"],
+  { revalidate: SITE_STATS_REVALIDATE_SEC },
+);
+
 async function getQuestionsPracticedByTest(testIds: string[]): Promise<Map<string, number>> {
   if (testIds.length === 0) return new Map();
-  const rows = await db.$queryRaw<{ testId: string; count: bigint }[]>`
-    SELECT a.test_id::text AS "testId", COUNT(*) AS count
-    FROM attempt_answers aa
-    JOIN attempts a ON a.id = aa.attempt_id
-    WHERE aa.selected_label IS NOT NULL
-      AND a.test_id::text IN (${Prisma.join(testIds)})
-    GROUP BY a.test_id
-  `;
-  return new Map(rows.map((r) => [r.testId, Number(r.count)]));
+  return new Map(await getQuestionsPracticedRows([...testIds].sort()));
 }
 
 /** Site-wide real totals for the "lượt luyện tập" headline on /practice. */
-export async function getPracticeTotals() {
-  const [attempts, answered] = await Promise.all([
-    db.attempt.count(),
-    db.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*) AS count FROM attempt_answers WHERE selected_label IS NOT NULL`,
-  ]);
-  return { attempts, questionsPracticed: Number(answered[0]?.count ?? 0) };
-}
+export const getPracticeTotals = unstable_cache(
+  async () => {
+    const [attempts, answered] = await Promise.all([
+      db.attempt.count(),
+      db.$queryRaw<{ count: bigint }[]>`SELECT COUNT(*) AS count FROM attempt_answers WHERE selected_label IS NOT NULL`,
+    ]);
+    return { attempts, questionsPracticed: Number(answered[0]?.count ?? 0) };
+  },
+  ["practice-totals"],
+  { revalidate: SITE_STATS_REVALIDATE_SEC },
+);
 
 /**
  * Picks one test for "Làm bài test thử" (take a trial test) to jump
