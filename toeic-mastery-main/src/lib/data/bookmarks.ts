@@ -57,7 +57,24 @@ export async function getBookmarks(userId: string, pro: boolean) {
     db.savedWord.findMany({ where: { userId }, orderBy: { createdAt: "desc" } }),
   ]);
 
-  return { questionBookmarks, savedWords };
+  // What each saved word actually shows (learner's edits, else the TOEIC
+  // word lists / dictionary) — the list and the "Sửa từ" form start from it.
+  const resolved = new Map((await resolveSavedWords(savedWords)).map((r) => [r.savedWordId, r]));
+  return {
+    questionBookmarks,
+    savedWords: savedWords.map((w) => {
+      const r = resolved.get(w.id);
+      return {
+        ...w,
+        display: {
+          meaningVi: r?.meaningVi ?? w.meaningVi,
+          ipa: r?.ipa ?? w.ipa,
+          partOfSpeech: r?.partOfSpeech ?? w.partOfSpeech,
+          exampleEn: r?.exampleEn ?? w.exampleEn,
+        },
+      };
+    }),
+  };
 }
 
 interface ResolvedSavedWord {
@@ -98,48 +115,22 @@ async function resolveSavedWords(saved: SavedWord[]): Promise<ResolvedSavedWord[
 
   const resolved: ResolvedSavedWord[] = [];
   for (const s of saved) {
-    if (s.meaningVi) {
-      resolved.push({
-        savedWordId: s.id,
-        term: s.word,
-        ipa: s.ipa,
-        partOfSpeech: s.partOfSpeech,
-        meaningVi: s.meaningVi,
-        exampleEn: s.exampleEn,
-        audioUrl: null,
-        note: s.note,
-      });
-      continue;
-    }
-
+    // Field by field: whatever the learner saved/edited wins, the rest
+    // comes from the site's TOEIC word lists, then the dictionary cache.
     const vw = vocabByWord.get(s.word);
-    if (vw) {
-      resolved.push({
-        savedWordId: s.id,
-        term: vw.word,
-        ipa: vw.ipa,
-        partOfSpeech: vw.partOfSpeech,
-        meaningVi: vw.meaningVi,
-        exampleEn: vw.exampleEn,
-        audioUrl: vw.audioUrlUk ?? vw.audioUrlUs,
-        note: s.note,
-      });
-      continue;
-    }
-
     const entry = dictByWord.get(s.word);
-    if (entry?.meaningVi) {
-      resolved.push({
-        savedWordId: s.id,
-        term: entry.word,
-        ipa: entry.ipa,
-        partOfSpeech: entry.partOfSpeech,
-        meaningVi: entry.meaningVi,
-        exampleEn: null,
-        audioUrl: entry.audioUrlUk ?? entry.audioUrlUs,
-        note: s.note,
-      });
-    }
+    const meaningVi = s.meaningVi || vw?.meaningVi || entry?.meaningVi;
+    if (!meaningVi) continue;
+    resolved.push({
+      savedWordId: s.id,
+      term: s.word,
+      ipa: s.ipa || vw?.ipa || entry?.ipa || null,
+      partOfSpeech: s.partOfSpeech || vw?.partOfSpeech || entry?.partOfSpeech || null,
+      meaningVi,
+      exampleEn: s.exampleEn || vw?.exampleEn || null,
+      audioUrl: vw?.audioUrlUk ?? vw?.audioUrlUs ?? entry?.audioUrlUk ?? entry?.audioUrlUs ?? null,
+      note: s.note,
+    });
   }
   return resolved;
 }

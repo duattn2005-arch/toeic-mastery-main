@@ -161,6 +161,54 @@ export async function setSavedWordCategoryAction(word: string, category: string 
   return {};
 }
 
+export interface SavedWordEdit {
+  word: string;
+  meaningVi: string;
+  ipa: string;
+  partOfSpeech: string;
+  exampleEn: string;
+  note: string;
+  category: string;
+}
+
+/** "Sửa từ" in Đã lưu — the learner's own version of every field. Saved
+ * meaning/IPA/type/example take precedence over the dictionary and the
+ * site's word lists everywhere the word shows up (list, review, PDF);
+ * clearing a field falls back to those again. Renaming keeps the review
+ * schedule, unless the new spelling is already saved. */
+export async function updateSavedWordAction(id: string, input: SavedWordEdit): Promise<ActionResult> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { error: "Vui lòng đăng nhập" };
+
+  const existing = await db.savedWord.findFirst({ where: { id, userId: profile.id } });
+  if (!existing) return { error: "Không tìm thấy từ này" };
+
+  const word = input.word.trim().replace(/\s+/g, " ").toLowerCase().slice(0, 80);
+  if (!word) return { error: "Từ không được để trống" };
+  if (word !== existing.word) {
+    const clash = await db.savedWord.findUnique({ where: { userId_word: { userId: profile.id, word } } });
+    if (clash) return { error: `"${word}" đã có trong Đã lưu` };
+  }
+
+  const text = (v: string, max: number) => v.trim().slice(0, max) || null;
+  await db.savedWord.update({
+    where: { id },
+    data: {
+      word,
+      meaningVi: text(input.meaningVi, 500),
+      ipa: input.ipa.trim() ? normalizeIpa(input.ipa.trim().slice(0, 80)) : null,
+      partOfSpeech: input.partOfSpeech.trim() ? normalizePartOfSpeech(input.partOfSpeech.trim().slice(0, 40)) || input.partOfSpeech.trim().slice(0, 40) : null,
+      exampleEn: text(input.exampleEn, 500),
+      note: text(input.note, 1000),
+      category: text(input.category, 60),
+    },
+  });
+
+  revalidatePath("/bookmarks");
+  revalidatePath("/vocabulary/review");
+  return {};
+}
+
 export async function updateSavedWordNoteAction(word: string, note: string): Promise<ActionResult> {
   const profile = await getCurrentProfile();
   if (!profile) return { error: "Vui lòng đăng nhập" };

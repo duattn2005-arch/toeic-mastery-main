@@ -93,3 +93,46 @@ Trả về CHÍNH XÁC một mảng JSON:
   });
   return foldVocabLines(lines).slice(0, MAX_AI_ROWS);
 }
+
+export interface ToeicMeaning {
+  /** Short Vietnamese meaning(s) as used in TOEIC, e.g. "(v) nộp đơn, ứng tuyển; (v) áp dụng". */
+  meaning: string;
+  partOfSpeech: string;
+  exampleEn: string;
+  exampleVi: string;
+}
+
+/**
+ * The dictionary's Vietnamese meaning, the way TOEIC uses the word — short
+ * and in business/office context — instead of a machine translation of the
+ * first English dictionary definition (long, literal, often a sense TOEIC
+ * never tests). `definitions` are the English senses the dictionary found,
+ * given as context. Throws on an AI failure; null if the answer is unusable.
+ */
+export async function aiToeicMeaning(word: string, definitions: { partOfSpeech: string; definition: string }[], timeoutMs = 15_000): Promise<ToeicMeaning | null> {
+  const senses = definitions
+    .slice(0, 8)
+    .map((d) => `${d.partOfSpeech ? `(${d.partOfSpeech}) ` : ""}${d.definition}`)
+    .join("\n");
+  const prompt = `Từ/cụm từ tiếng Anh: "${word}"
+${senses ? `Các nghĩa tiếng Anh từ điển tìm được (chỉ để tham khảo):\n${senses}\n` : ""}
+Cho người Việt học TOEIC, hãy viết:
+- "meaning": nghĩa tiếng Việt NGẮN GỌN mà từ này hay mang trong đề TOEIC (công sở, kinh doanh, mua bán, du lịch, nhân sự...). Mỗi nghĩa 1–5 chữ, dạng "(loại từ) nghĩa 1, nghĩa 2". Tối đa 3 nghĩa, nghĩa hay gặp trong TOEIC nhất đứng đầu, cách nhau dấu "; ". Không giải thích, không lấy nghĩa hiếm/cổ/lóng. Ví dụ: "(v) nộp đơn, ứng tuyển; (v) áp dụng".
+- "type": loại từ của nghĩa đứng đầu, một trong: ${TYPES}.
+- "example": 1 câu ví dụ tiếng Anh ngắn, văn phong đề TOEIC, dùng nghĩa đứng đầu.
+- "exampleVi": dịch câu ví dụ sang tiếng Việt tự nhiên.
+
+Trả về CHÍNH XÁC một object JSON:
+{"meaning": "...", "type": "v", "example": "...", "exampleVi": "..."}`;
+  const raw = await completeMentorTask({ system: SYSTEM, messages: [{ role: "user", content: prompt }], maxTokens: 400, timeoutMs });
+  const parsed = extractJson<Record<string, unknown>>(raw);
+  if (!parsed || typeof parsed !== "object") return null;
+  const meaning = str(parsed.meaning, 200);
+  if (!meaning) return null;
+  return {
+    meaning,
+    partOfSpeech: normalizePartOfSpeech(str(parsed.type, 40)),
+    exampleEn: str(parsed.example, 300),
+    exampleVi: str(parsed.exampleVi, 300),
+  };
+}
