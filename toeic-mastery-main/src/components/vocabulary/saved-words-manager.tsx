@@ -4,12 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CalendarClock, Crown, FileDown, Gamepad2, Loader2, Pencil, Star } from "lucide-react";
+import { CalendarClock, Crown, FileDown, Gamepad2, History, Loader2, Pencil, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AddCustomWordsDialog } from "@/components/vocabulary/add-custom-words-dialog";
-import { setSavedWordCategoryAction } from "@/lib/actions/dictionary";
+import { restoreStudiedWordsAction, setSavedWordCategoryAction } from "@/lib/actions/dictionary";
+import { VOCAB_STATUS_LABEL, type VocabStatus } from "@/lib/services/spaced-repetition";
 import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/analytics";
 import { PosBadges } from "@/components/vocabulary/pos-badge";
@@ -26,7 +27,16 @@ export interface SavedWordRow {
   isFavorite: boolean;
   category: string | null;
   createdAt: string;
+  /** Chưa học / Đang học / Đã thuộc — shown when `savedReview` is on. */
+  status?: VocabStatus;
 }
+
+const STATUS_STYLE: Record<VocabStatus, string> = {
+  new: "bg-muted text-muted-foreground",
+  learning: "bg-warning/15 text-warning",
+  mastered: "bg-success/15 text-success",
+};
+const ALL_STATUS = "__all_status__";
 
 const UNCATEGORIZED = "__uncategorized__";
 const ALL = "__all__";
@@ -67,11 +77,27 @@ export function SavedWordsManager({
   const editing = editingId ? (words.find((w) => w.id === editingId) ?? null) : null;
   const [exporting, setExporting] = React.useState(false);
 
+  const [statusFilter, setStatusFilter] = React.useState<string>(ALL_STATUS);
+  const [restoring, startRestore] = React.useTransition();
   const filtered = words.filter((w) => {
+    if (savedReview && statusFilter !== ALL_STATUS && (w.status ?? "new") !== statusFilter) return false;
     if (filter === ALL) return true;
     if (filter === UNCATEGORIZED) return !w.category;
     return w.category === filter;
   });
+  const statusCount = (s: VocabStatus) => words.filter((w) => (w.status ?? "new") === s).length;
+
+  function restoreStudied() {
+    startRestore(async () => {
+      const res = await restoreStudiedWordsAction();
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(res.count ? `Đã thêm lại ${res.count} từ đã học vào Đã lưu` : "Không còn từ đã học nào thiếu trong Đã lưu");
+      router.refresh();
+    });
+  }
 
   const groups = React.useMemo(() => {
     const map = new Map<string, { label: string; items: SavedWordRow[] }>();
@@ -199,16 +225,47 @@ export function SavedWordsManager({
         </Button>
         )}
         <AddCustomWordsDialog existingCategories={categories} />
+        {savedReview && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-fit"
+            disabled={restoring}
+            onClick={restoreStudied}
+            title="Thêm lại vào Đã lưu mọi từ bạn đã học trên web (giữ nguyên trạng thái và lịch ôn)"
+          >
+            {restoring ? <Loader2 className="size-4 animate-spin" /> : <History className="size-4" />} Khôi phục từ đã học
+          </Button>
+        )}
         <Button type="button" data-tour="bookmarks-export" variant="outline" size="sm" className="w-fit" onClick={handleExportClick}>
           <FileDown className="size-4" /> Xuất file
           {!isPro && <Crown className="size-3.5 text-amber-500" />}
         </Button>
 
+        {savedReview && (
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setSelected(new Set());
+            }}
+            className="ml-auto h-9 rounded-lg border border-input bg-card px-3 text-sm"
+            aria-label="Lọc theo trạng thái"
+          >
+            <option value={ALL_STATUS}>Mọi trạng thái ({words.length})</option>
+            {(["new", "learning", "mastered"] as const).map((s) => (
+              <option key={s} value={s}>
+                {VOCAB_STATUS_LABEL[s]} ({statusCount(s)})
+              </option>
+            ))}
+          </select>
+        )}
         {categories.length > 0 && (
           <select
             value={filter}
             onChange={(e) => changeFilter(e.target.value)}
-            className="ml-auto h-9 rounded-lg border border-input bg-card px-3 text-sm"
+            className={cn("h-9 rounded-lg border border-input bg-card px-3 text-sm", !savedReview && "ml-auto")}
           >
             <option value={ALL}>Tất cả chủ đề ({words.length})</option>
             <option value={UNCATEGORIZED}>Chưa phân loại ({words.filter((w) => !w.category).length})</option>
@@ -265,7 +322,14 @@ export function SavedWordsManager({
                       aria-label={`Chọn ${w.word}`}
                     />
                     <Link href={`/dictionary/${encodeURIComponent(w.word)}`} className="group/word min-w-0 flex-1">
-                      <span className="block truncate font-medium group-hover/word:text-primary">{w.word}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-medium group-hover/word:text-primary">{w.word}</span>
+                        {savedReview && (
+                          <span className={cn("shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold", STATUS_STYLE[w.status ?? "new"])}>
+                            {VOCAB_STATUS_LABEL[w.status ?? "new"]}
+                          </span>
+                        )}
+                      </span>
                       {(w.partOfSpeech || w.ipa || w.meaningVi) && (
                         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 overflow-hidden text-[11px] text-muted-foreground">
                           <PosBadges pos={w.partOfSpeech} />

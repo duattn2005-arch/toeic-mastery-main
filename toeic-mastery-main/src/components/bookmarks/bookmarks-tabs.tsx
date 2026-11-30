@@ -152,6 +152,7 @@ export function BookmarksTabs({
               meaningVi: w.display.meaningVi,
               exampleEn: w.display.exampleEn,
               note: w.note,
+              status: w.status,
               isFavorite: w.isFavorite,
               category: w.category,
               createdAt: w.createdAt.toISOString(),
