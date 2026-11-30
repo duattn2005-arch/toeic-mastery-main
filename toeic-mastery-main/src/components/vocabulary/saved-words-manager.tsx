@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CalendarClock, Crown, FileDown, Gamepad2, Loader2, Star } from "lucide-react";
+import { CalendarClock, Crown, FileDown, Gamepad2, Loader2, Pencil, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -13,6 +13,7 @@ import { setSavedWordCategoryAction } from "@/lib/actions/dictionary";
 import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/analytics";
 import { PosBadges } from "@/components/vocabulary/pos-badge";
+import { EditSavedWordDialog } from "@/components/vocabulary/edit-saved-word-dialog";
 
 export interface SavedWordRow {
   id: string;
@@ -20,6 +21,8 @@ export interface SavedWordRow {
   ipa?: string | null;
   partOfSpeech?: string | null;
   meaningVi?: string | null;
+  exampleEn?: string | null;
+  note?: string | null;
   isFavorite: boolean;
   category: string | null;
   createdAt: string;
@@ -60,6 +63,8 @@ export function SavedWordsManager({
   const [filter, setFilter] = React.useState<string>(ALL);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [exportOpen, setExportOpen] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const editing = editingId ? (words.find((w) => w.id === editingId) ?? null) : null;
   const [exporting, setExporting] = React.useState(false);
 
   const filtered = words.filter((w) => {
@@ -270,6 +275,15 @@ export function SavedWordsManager({
                       )}
                     </Link>
                     {w.isFavorite && <Star className="size-3.5 shrink-0 fill-current text-warning" />}
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(w.id)}
+                      className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-primary"
+                      aria-label={`Sửa ${w.word}`}
+                      title="Sửa từ"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
                     <select
                       value={w.category ?? UNCATEGORIZED}
                       onChange={(e) => void moveToCategory(w.word, e.target.value)}
@@ -290,6 +304,15 @@ export function SavedWordsManager({
           );
         })}
       </div>
+
+      <EditSavedWordDialog
+        word={editing}
+        categories={categories}
+        open={editing !== null}
+        onOpenChange={(o) => {
+          if (!o) setEditingId(null);
+        }}
+      />
 
       <Dialog open={exportOpen} onOpenChange={setExportOpen}>
         <DialogContent>

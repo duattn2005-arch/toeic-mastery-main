@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { TranslationService } from "@/lib/services/translation-service";
+import { aiToeicMeaning } from "@/lib/services/vocab-ai";
 import type { Prisma } from "@/generated/prisma/client";
 import type { DictionaryDefinition, DictionaryExample, DictionaryResult } from "@/lib/types/dictionary";
 
@@ -292,6 +293,60 @@ function candidateBaseForms(word: string): string[] {
 }
 
 const CACHE_TTL_DAYS = 60;
+/** A word whose TOEIC meaning couldn't be made (AI down / over quota) keeps
+ * its machine translation and is retried after this long, not on every
+ * lookup — so an AI outage never slows every popup down. */
+const TOEIC_MEANING_RETRY_MS = 6 * 3_600_000;
+/** The popup waits on this; past it the machine translation is shown. */
+const TOEIC_MEANING_TIMEOUT_MS = 12_000;
+const TOEIC_SOURCES = new Set(["toeic-list", "ai-toeic"]);
+
+interface ToeicMeaningResult {
+  meaningVi: string;
+  source: "toeic-list" | "ai-toeic";
+  partOfSpeech: string | null;
+  example: DictionaryExample | null;
+}
+
+/** The meaning the learner should see, TOEIC first: the site's own TOEIC
+ * word lists (hand-checked), else AI writing a short TOEIC-context meaning.
+ * Null when neither works — the caller then falls back to machine
+ * translation. Never throws. */
+async function toeicMeaning(word: string, definitions: DictionaryDefinition[]): Promise<ToeicMeaningResult | null> {
+  const listed = await db.vocabularyWord.findFirst({
+    where: { word: { equals: word, mode: "insensitive" } },
+    orderBy: { createdAt: "asc" },
+    select: { meaningVi: true, partOfSpeech: true, exampleEn: true, exampleVi: true },
+  });
+  if (listed?.meaningVi) {
+    return {
+      meaningVi: listed.meaningVi,
+      source: "toeic-list",
+      partOfSpeech: listed.partOfSpeech,
+      example: listed.exampleEn ? { en: listed.exampleEn, vi: listed.exampleVi ?? undefined } : null,
+    };
+  }
+  try {
+    const ai = await aiToeicMeaning(word, definitions, TOEIC_MEANING_TIMEOUT_MS);
+    if (!ai) return null;
+    return {
+      meaningVi: ai.meaning,
+      source: "ai-toeic",
+      partOfSpeech: ai.partOfSpeech || null,
+      example: ai.exampleEn ? { en: ai.exampleEn, vi: ai.exampleVi || undefined } : null,
+    };
+  } catch (err) {
+    console.error("TOEIC meaning failed", word, err);
+    return null;
+  }
+}
+
+/** The TOEIC example goes first; drops a later copy of the same sentence. */
+function withToeicExample(examples: DictionaryExample[], example: DictionaryExample | null): DictionaryExample[] {
+  if (!example) return examples;
+  const key = example.en.trim().toLowerCase();
+  return [example, ...examples.filter((e) => e.en.trim().toLowerCase() !== key)].slice(0, 5);
+}
 /** How many example sentences get a Vietnamese translation attempt — capped
  * to bound translation-API calls per lookup (MyMemory is rate-limited). */
 const MAX_TRANSLATED_EXAMPLES = 2;
@@ -378,6 +433,26 @@ export class DictionaryService {
     const ageDays = cached ? (Date.now() - cached.fetchedAt.getTime()) / 86_400_000 : Infinity;
 
     if (cached && ageDays < CACHE_TTL_DAYS) {
+      // Written before TOEIC meanings existed (or the last attempt failed a
+      // while ago): replace the machine translation with the TOEIC meaning.
+      const needsToeic =
+        !TOEIC_SOURCES.has(cached.meaningSource ?? "") &&
+        (cached.meaningSource === null || Date.now() - cached.updatedAt.getTime() > TOEIC_MEANING_RETRY_MS);
+      if (needsToeic) {
+        const toeic = await toeicMeaning(word, cached.definitions as unknown as DictionaryDefinition[]);
+        if (toeic) {
+          const examples = withToeicExample(cached.examples as unknown as DictionaryExample[], toeic.example);
+          const partOfSpeech = toeic.partOfSpeech ?? cached.partOfSpeech;
+          const updated = await db.dictionaryEntry.update({
+            where: { word },
+            data: { meaningVi: toeic.meaningVi, meaningSource: toeic.source, partOfSpeech, examples: toJsonInput(examples) },
+          });
+          return fromCachedRow(updated);
+        }
+        // Keep the old meaning for now; try again after TOEIC_MEANING_RETRY_MS.
+        await db.dictionaryEntry.update({ where: { word }, data: { meaningSource: "mt" } });
+      }
+
       // A cache hit missing its Vietnamese meaning and/or synonyms/antonyms
       // means a *previous* attempt at that specific piece failed or (for
       // synonyms/antonyms) predates this enrichment existing at all — retry
@@ -438,8 +513,8 @@ export class DictionaryService {
       return null;
     }
 
-    const [meaningVi, examples, enriched] = await Promise.all([
-      this.translateOrNull(fresh.definitions[0]?.definition ?? word),
+    const [toeic, translatedExamples, enriched] = await Promise.all([
+      toeicMeaning(word, fresh.definitions),
       Promise.all(
         fresh.examples.map(async (ex, i) => ({
           en: ex.en,
@@ -448,7 +523,11 @@ export class DictionaryService {
       ),
       enrichSynonymsAntonyms(word, fresh.synonyms, fresh.antonyms),
     ]);
-    fresh = { ...fresh, synonyms: enriched.synonyms, antonyms: enriched.antonyms };
+    // Machine translation only when no TOEIC meaning could be made.
+    const meaningVi = toeic ? toeic.meaningVi : await this.translateOrNull(fresh.definitions[0]?.definition ?? word);
+    const meaningSource = toeic ? toeic.source : "mt";
+    const examples = withToeicExample(translatedExamples, toeic?.example ?? null);
+    fresh = { ...fresh, synonyms: enriched.synonyms, antonyms: enriched.antonyms, partOfSpeech: toeic?.partOfSpeech ?? fresh.partOfSpeech };
 
     await db.dictionaryEntry.upsert({
       where: { word },
@@ -457,6 +536,7 @@ export class DictionaryService {
         ipa: fresh.ipa,
         partOfSpeech: fresh.partOfSpeech,
         meaningVi,
+        meaningSource,
         audioUrlUs: fresh.audioUrlUs,
         audioUrlUk: fresh.audioUrlUk,
         definitions: toJsonInput(fresh.definitions),
@@ -471,6 +551,7 @@ export class DictionaryService {
         ipa: fresh.ipa,
         partOfSpeech: fresh.partOfSpeech,
         meaningVi,
+        meaningSource,
         audioUrlUs: fresh.audioUrlUs,
         audioUrlUk: fresh.audioUrlUk,
         definitions: toJsonInput(fresh.definitions),

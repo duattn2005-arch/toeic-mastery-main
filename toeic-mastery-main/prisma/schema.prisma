@@ -1073,6 +1073,14 @@ model DictionaryEntry {
   ipa          String?
   partOfSpeech String?  @map("part_of_speech")
   meaningVi    String?  @map("meaning_vi")
+  /**
+   * Where meaningVi came from: "toeic-list" (the site's own TOEIC word
+   * lists), "ai-toeic" (AI, short meaning in TOEIC context) or "mt" (machine
+   * translation of the first English definition — fallback only). Null =
+   * written before this existed (machine translation); upgraded on the next
+   * lookup. See DictionaryService.toeicMeaning.
+   */
+  meaningSource String? @map("meaning_source")
   definitions  Json     @default("[]") @map("definitions_en")
   synonyms     String[] @default([])
   antonyms     String[] @default([])
