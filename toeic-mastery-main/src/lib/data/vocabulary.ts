@@ -4,6 +4,7 @@ import { cache } from "react";
 import { db } from "@/lib/db";
 import type { StudyItem } from "@/lib/services/study-game";
 import { VOCAB_COLLECTION_CATEGORIES } from "@/lib/content/vocab-collections";
+import { canUseSavedWordReview } from "@/lib/constants/saved-word-review";
 import { DAILY_REVIEW_LIMIT, srsDay, srsDayKey, srsDueCutoff, vocabStatus } from "@/lib/services/spaced-repetition";
 
 /** Excludes the DB mirror of collection topics (IIG Vocab, ETS 2026) —
@@ -157,6 +158,15 @@ export async function getStudiedWordsQueue(userId: string, limit = 200, topicSlu
   });
 }
 
+export type VocabReviewMode = "WEB" | "SAVED";
+
+/** "WEB" = the site's own words (UserVocabulary), "SAVED" = Đã lưu
+ * (SavedWord); see Profile.vocabReviewMode. */
+export const getVocabReviewMode = cache(async function getVocabReviewMode(userId: string): Promise<VocabReviewMode> {
+  const p = await db.profile.findUnique({ where: { id: userId }, select: { vocabReviewMode: true, email: true } });
+  return p?.vocabReviewMode === "SAVED" && canUseSavedWordReview(p.email) ? "SAVED" : "WEB";
+});
+
 export interface VocabularyReminder {
   dueTodayCount: number;
   dueTomorrowCount: number;
@@ -171,14 +181,26 @@ export interface VocabularyReminder {
  * hours on a `@db.Date` column reads back as the previous calendar day for
  * any positive UTC offset (all of Vietnam) — the Vietnam day, see srsDueCutoff(). */
 // cache(): the app layout and the dashboard both call this in one render; run its spread-write once.
+// Follows the learner's review mode: in "Từ đã lưu" mode the web words are
+// paused, so the bell/dashboard count the saved words instead.
 export const getVocabularyReminder = cache(async function getVocabularyReminder(userId: string): Promise<VocabularyReminder> {
-  await spreadDueReviews(userId);
   const todayStart = srsDueCutoff();
   const tomorrowStart = new Date(todayStart);
   tomorrowStart.setUTCDate(tomorrowStart.getUTCDate() + 1);
   const dayAfterStart = new Date(todayStart);
   dayAfterStart.setUTCDate(dayAfterStart.getUTCDate() + 2);
 
+  if ((await getVocabReviewMode(userId)) === "SAVED") {
+    const [dueTodayCount, dueTomorrowCount, learningCount, masteredCount] = await Promise.all([
+      db.savedWord.count({ where: { userId, nextReviewDate: { lt: tomorrowStart } } }),
+      db.savedWord.count({ where: { userId, nextReviewDate: { gte: tomorrowStart, lt: dayAfterStart } } }),
+      db.savedWord.count({ where: { userId, isLearned: false, lastReviewedAt: { not: null } } }),
+      db.savedWord.count({ where: { userId, isLearned: true } }),
+    ]);
+    return { dueTodayCount, dueTomorrowCount, learningCount, masteredCount };
+  }
+
+  await spreadDueReviews(userId);
   const [dueTodayCount, dueTomorrowCount, learningCount, masteredCount] = await Promise.all([
     db.userVocabulary.count({ where: { userId, nextReviewDate: { lt: tomorrowStart } } }),
     db.userVocabulary.count({ where: { userId, nextReviewDate: { gte: tomorrowStart, lt: dayAfterStart } } }),

@@ -4,6 +4,7 @@ import type { StudyItem } from "@/lib/services/study-game";
 import type { SavedWord } from "@/generated/prisma/client";
 import type { MistakeQuestion } from "@/lib/data/mistakes";
 import { PRO_EXPLANATION_NOTE } from "@/lib/data/question-access";
+import { srsDueCutoff, vocabStatus } from "@/lib/services/spaced-repetition";
 
 /** Fully-hydrated saved questions (options/passage/correct answer/
  * explanation included) — needed both to open a question's detail (fixes
@@ -191,4 +192,38 @@ export async function getSavedWordExportRows(userId: string, wordIds?: string[])
 
   const resolved = await resolveSavedWords(saved);
   return resolved.map((r) => ({ word: r.term, ipa: r.ipa, meaningVi: r.meaningVi, exampleEn: r.exampleEn, note: r.note }));
+}
+
+/** Chưa học until first rated, then Đang học / Đã thuộc — same buckets as
+ * the web words' UserVocabulary rows. */
+function savedWordStatus(s: SavedWord) {
+  return vocabStatus(s.lastReviewedAt ? { isLearned: s.isLearned } : null);
+}
+
+/**
+ * The "Từ đã lưu" spaced-repetition queue for /vocabulary/review: every
+ * saved word due today (no daily cap, unlike the web words), "Đang học"
+ * and the longest overdue first. `all` is every saved word, offered for free
+ * practice on a day with nothing due.
+ */
+export async function getSavedWordReviewQueue(userId: string): Promise<{ due: StudyItem[]; all: StudyItem[] }> {
+  const saved = await db.savedWord.findMany({
+    where: { userId },
+    orderBy: [{ isLearned: "asc" }, { nextReviewDate: "asc" }, { createdAt: "desc" }],
+  });
+  const byId = new Map(saved.map((s) => [s.id, s]));
+  const cutoff = srsDueCutoff().getTime();
+
+  const all: StudyItem[] = (await resolveSavedWords(saved)).map((r) => ({
+    id: r.savedWordId,
+    term: r.term,
+    ipa: r.ipa,
+    partOfSpeech: r.partOfSpeech,
+    meaningVi: r.meaningVi,
+    exampleEn: r.exampleEn,
+    audioUrl: r.audioUrl,
+    status: savedWordStatus(byId.get(r.savedWordId)!),
+  }));
+  const due = all.filter((i) => byId.get(i.id)!.nextReviewDate.getTime() <= cutoff);
+  return { due, all };
 }

@@ -7,52 +7,31 @@ import { PartyPopper, Rocket, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StudyFlow } from "@/components/study-game/study-flow";
 import { VocabularyReviewOverview } from "@/components/vocabulary/vocabulary-review-overview";
-import { practiceVocabularyWordAction, logStudySessionAction } from "@/lib/actions/vocabulary";
+import { practiceVocabularyWordAction, practiceSavedWordAction, logStudySessionAction } from "@/lib/actions/vocabulary";
 import type { ReviewRating } from "@/lib/services/spaced-repetition";
 import type { StudyItem } from "@/lib/services/study-game";
 import { useLiveVocabStatus } from "@/hooks/use-live-vocab-status";
-
-interface ReviewItem {
-  vocabularyWordId: string;
-  isLearned: boolean;
-  word: {
-    word: string;
-    ipa: string | null;
-    partOfSpeech: string | null;
-    meaningVi: string;
-    exampleEn: string | null;
-    audioUrlUs: string | null;
-    audioUrlUk: string | null;
-  };
-}
-
-function toStudyItem(item: ReviewItem): StudyItem {
-  return {
-    id: item.vocabularyWordId,
-    term: item.word.word,
-    ipa: item.word.ipa,
-    partOfSpeech: item.word.partOfSpeech,
-    meaningVi: item.word.meaningVi,
-    exampleEn: item.word.exampleEn,
-    audioUrl: item.word.audioUrlUk ?? item.word.audioUrlUs,
-    status: item.isLearned ? "mastered" : "learning",
-  };
-}
 
 /**
  * The daily spaced-repetition due queue, run through the shared StudyFlow
  * (Flashcard -> Nối từ -> Blast -> Bong bóng -> Kiểm tra) — no per-day persistence: a
  * fresh due queue is generated every visit, so progress is local state.
  */
+export type ReviewSource = "web" | "saved";
+
 export function ReviewSession({
   items,
   practiceItems = [],
   starredTerms,
+  source = "web",
 }: {
-  items: ReviewItem[];
+  items: StudyItem[];
   /** Already-studied words, offered when nothing is due today. */
-  practiceItems?: ReviewItem[];
+  practiceItems?: StudyItem[];
   starredTerms: string[];
+  /** "web" rates UserVocabulary rows (ids = vocabularyWordId); "saved"
+   * rates Đã lưu rows (ids = SavedWord id). */
+  source?: ReviewSource;
 }) {
   const [practicing, setPracticing] = React.useState(false);
   // Snapshot the word lists for this visit. Every rating writes progress
@@ -63,26 +42,28 @@ export function ReviewSession({
   const [session] = React.useState(() => ({ due: items, studied: practiceItems }));
   const { due, studied } = session;
 
-  if (due.length > 0) return <ReviewRunner items={due} starredTerms={starredTerms} doneLabel="hôm nay" />;
-  if (practicing) return <ReviewRunner items={studied} starredTerms={starredTerms} doneLabel="đã học" />;
+  if (due.length > 0) return <ReviewRunner items={due} starredTerms={starredTerms} doneLabel="hôm nay" source={source} />;
+  if (practicing) return <ReviewRunner items={studied} starredTerms={starredTerms} doneLabel={source === "saved" ? "đã lưu" : "đã học"} source={source} />;
 
   return (
     <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card p-6 text-center shadow-soft sm:p-10">
       <PartyPopper className="size-10 text-primary" />
-      <h2 className="text-lg font-semibold">Không có từ nào đến hạn ôn hôm nay!</h2>
+      <h2 className="text-lg font-semibold">Không có từ {source === "saved" ? "đã lưu " : ""}nào đến hạn ôn hôm nay!</h2>
       <p className="max-w-md text-sm text-muted-foreground">
         {studied.length > 0
-          ? `Bạn vẫn có thể ôn lại ${studied.length} từ đã học với thẻ ghi nhớ, Nối từ, Blast, Bong bóng và bài Kiểm tra.`
-          : "Học vài từ mới trước đã — sau đó bạn có thể quay lại đây để ôn bằng game."}
+          ? `Bạn vẫn có thể ôn lại ${studied.length} từ ${source === "saved" ? "đã lưu" : "đã học"} với thẻ ghi nhớ, Nối từ, Blast, Bong bóng và bài Kiểm tra.`
+          : source === "saved"
+            ? "Bạn chưa lưu từ nào — lưu từ khi tra từ điển hoặc tự thêm ở mục Đã lưu, rồi quay lại đây để ôn."
+            : "Học vài từ mới trước đã — sau đó bạn có thể quay lại đây để ôn bằng game."}
       </p>
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         {studied.length > 0 && (
           <Button onClick={() => setPracticing(true)}>
-            <Rocket className="size-4" /> Ôn lại {studied.length} từ đã học
+            <Rocket className="size-4" /> Ôn lại {studied.length} từ {source === "saved" ? "đã lưu" : "đã học"}
           </Button>
         )}
         <Button asChild variant="outline">
-          <Link href="/vocabulary/topics">Học thêm từ mới</Link>
+          {source === "saved" ? <Link href="/bookmarks">Mở Đã lưu</Link> : <Link href="/vocabulary/topics">Học thêm từ mới</Link>}
         </Button>
         {studied.length === 0 && (
           <Button asChild>
@@ -94,8 +75,17 @@ export function ReviewSession({
   );
 }
 
-function ReviewRunner({ items, starredTerms, doneLabel }: { items: ReviewItem[]; starredTerms: string[]; doneLabel: string }) {
-  const studyItems = React.useMemo(() => items.map(toStudyItem), [items]);
+function ReviewRunner({
+  items: studyItems,
+  starredTerms,
+  doneLabel,
+  source,
+}: {
+  items: StudyItem[];
+  starredTerms: string[];
+  doneLabel: string;
+  source: ReviewSource;
+}) {
 
   // The words the 4-step flow is running on (null = not running): all of
   // them first, then whatever "Ôn tập lại" / "Ôn từ đang học" picks.
@@ -118,8 +108,8 @@ function ReviewRunner({ items, starredTerms, doneLabel }: { items: ReviewItem[];
   function handleItemResult(vocabularyWordId: string, rating: ReviewRating) {
     if (startedAtRef.current === null) startedAtRef.current = Date.now();
     recordStatus(vocabularyWordId, rating);
-    trackEvent("vocab_word_rated", { rating, source: "review" });
-    void practiceVocabularyWordAction(vocabularyWordId, rating);
+    trackEvent("vocab_word_rated", { rating, source: source === "saved" ? "review_saved" : "review" });
+    void (source === "saved" ? practiceSavedWordAction(vocabularyWordId, rating) : practiceVocabularyWordAction(vocabularyWordId, rating));
     const term = studyItems.find((i) => i.id === vocabularyWordId)?.term.toLowerCase();
     if (term) setSessionOverrides((prev) => ({ ...prev, [term]: rating === "AGAIN" }));
   }
@@ -147,7 +137,7 @@ function ReviewRunner({ items, starredTerms, doneLabel }: { items: ReviewItem[];
     return (
       <VocabularyReviewOverview
         key={effectiveStarredTerms.join(",")}
-        title="Ôn tập hôm nay"
+        title={source === "saved" ? "Ôn từ đã lưu hôm nay" : "Ôn tập hôm nay"}
         items={liveItems}
         starredTerms={effectiveStarredTerms}
         onStartReview={startFlow}

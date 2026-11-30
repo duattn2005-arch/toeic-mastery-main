@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BookA } from "lucide-react";
 import { requireUser, isPro } from "@/lib/auth";
 import { getBookmarks } from "@/lib/data/bookmarks";
+import { canUseSavedWordReview } from "@/lib/constants/saved-word-review";
 import { BookmarksTabs } from "@/components/bookmarks/bookmarks-tabs";
 import { DictionarySearch } from "@/components/dictionary/dictionary-search";
 
@@ -28,7 +29,7 @@ export default async function BookmarksPage() {
         </div>
       </div>
 
-      <BookmarksTabs questionBookmarks={questionBookmarks} savedWords={savedWords} categories={categories} isPro={isPro(profile)} />
+      <BookmarksTabs questionBookmarks={questionBookmarks} savedWords={savedWords} categories={categories} isPro={isPro(profile)} savedReview={canUseSavedWordReview(profile.email)} />
     </div>
   );
 }
