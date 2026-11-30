@@ -8,6 +8,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { normalizeIpa, normalizePartOfSpeech } from "@/lib/vocab-import";
 import { fillMissingVocabDetails } from "@/lib/services/vocab-fill";
 import { MAX_AI_ROWS } from "@/lib/services/vocab-ai";
+import { canUseSavedWordReview } from "@/lib/constants/saved-word-review";
 
 export interface ActionResult {
   error?: string;
@@ -265,9 +266,50 @@ export async function ensureSavedWordAction(word: string): Promise<void> {
   revalidatePath("/bookmarks");
 }
 
+/** Puts every word the learner has studied on the web (UserVocabulary)
+ * back into Đã lưu — the ones earlier right answers removed — keeping each
+ * word's review schedule and status. Allow-listed accounts only. */
+export async function restoreStudiedWordsAction(): Promise<ActionResult & { count?: number }> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { error: "Vui lòng đăng nhập" };
+  if (!canUseSavedWordReview(profile.email)) return { error: "Tính năng chưa mở cho tài khoản này" };
+
+  const studied = await db.userVocabulary.findMany({
+    where: { userId: profile.id },
+    include: { vocabularyWord: { select: { word: true } } },
+  });
+  const seen = new Set<string>();
+  const rows = studied.flatMap((u) => {
+    const word = u.vocabularyWord.word.trim().toLowerCase();
+    if (!word || seen.has(word)) return [];
+    seen.add(word);
+    return [
+      {
+        userId: profile.id,
+        word,
+        repetitions: u.repetitions,
+        intervalDays: u.intervalDays,
+        easeFactor: u.easeFactor,
+        nextReviewDate: u.nextReviewDate,
+        lastReviewedAt: u.lastReviewedAt,
+        isLearned: u.isLearned,
+      },
+    ];
+  });
+  const res = rows.length > 0 ? await db.savedWord.createMany({ data: rows, skipDuplicates: true }) : { count: 0 };
+
+  revalidatePath("/bookmarks");
+  revalidatePath("/vocabulary/review");
+  return { count: res.count };
+}
+
 export async function unsaveWordIfExistsAction(word: string): Promise<void> {
   const profile = await getCurrentProfile();
   if (!profile) return;
+  // Accounts with the "Từ đã lưu" review keep every saved word — Đã lưu is
+  // their word bank (each word shows Đang học / Đã thuộc instead), not a
+  // "still wrong" list a right answer empties.
+  if (canUseSavedWordReview(profile.email)) return;
   const normalized = word.trim().toLowerCase();
   if (!normalized) return;
 

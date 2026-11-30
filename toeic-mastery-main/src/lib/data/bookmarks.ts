@@ -4,7 +4,7 @@ import type { StudyItem } from "@/lib/services/study-game";
 import type { SavedWord } from "@/generated/prisma/client";
 import type { MistakeQuestion } from "@/lib/data/mistakes";
 import { PRO_EXPLANATION_NOTE } from "@/lib/data/question-access";
-import { srsDueCutoff, vocabStatus } from "@/lib/services/spaced-repetition";
+import { srsDueCutoff, vocabStatus, type VocabStatus } from "@/lib/services/spaced-repetition";
 
 /** Fully-hydrated saved questions (options/passage/correct answer/
  * explanation included) — needed both to open a question's detail (fixes
@@ -59,13 +59,38 @@ export async function getBookmarks(userId: string, pro: boolean) {
 
   // What each saved word actually shows (learner's edits, else the TOEIC
   // word lists / dictionary) — the list and the "Sửa từ" form start from it.
-  const resolved = new Map((await resolveSavedWords(savedWords)).map((r) => [r.savedWordId, r]));
+  const [resolvedList, studied] = await Promise.all([
+    resolveSavedWords(savedWords),
+    savedWords.length > 0
+      ? db.userVocabulary.findMany({
+          where: { userId, vocabularyWord: { word: { in: savedWords.map((w) => w.word), mode: "insensitive" } } },
+          select: { isLearned: true, lastReviewedAt: true, vocabularyWord: { select: { word: true } } },
+        })
+      : Promise.resolve([]),
+  ]);
+  const resolved = new Map(resolvedList.map((r) => [r.savedWordId, r]));
+  // Status = the word's most recent rating anywhere: the saved-word review,
+  // or studying the same word on the web.
+  const webByWord = new Map<string, { isLearned: boolean; lastReviewedAt: Date | null }>();
+  for (const u of studied) {
+    const key = u.vocabularyWord.word.toLowerCase();
+    const prev = webByWord.get(key);
+    if (!prev || (u.lastReviewedAt?.getTime() ?? 0) > (prev.lastReviewedAt?.getTime() ?? 0)) webByWord.set(key, u);
+  }
+  const statusOf = (w: SavedWord): VocabStatus => {
+    const web = webByWord.get(w.word.toLowerCase());
+    const savedAt = w.lastReviewedAt?.getTime() ?? 0;
+    if (web && (web.lastReviewedAt?.getTime() ?? 0) > savedAt) return vocabStatus(web);
+    if (w.lastReviewedAt) return vocabStatus(w);
+    return web ? vocabStatus(web) : "new";
+  };
   return {
     questionBookmarks,
     savedWords: savedWords.map((w) => {
       const r = resolved.get(w.id);
       return {
         ...w,
+        status: statusOf(w),
         display: {
           meaningVi: r?.meaningVi ?? w.meaningVi,
           ipa: r?.ipa ?? w.ipa,
