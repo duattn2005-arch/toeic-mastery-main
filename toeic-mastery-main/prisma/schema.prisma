@@ -337,6 +337,16 @@ model Profile {
    * DB table, same as UserShopItem.itemId.
    */
   equippedShopItemId      String?          @map("equipped_shop_item_id")
+  /**
+   * Which spaced-repetition queue /vocabulary/review runs: "WEB" (the
+   * site's own words, UserVocabulary — capped at DAILY_REVIEW_LIMIT a day)
+   * or "SAVED" (the learner's Đã lưu words, SavedWord — no daily cap).
+   * Switching to SAVED pauses the WEB schedule: webReviewPausedAt marks
+   * when, and switching back pushes the WEB words' review dates forward by
+   * the paused days (see setVocabReviewModeAction).
+   */
+  vocabReviewMode         String           @default("WEB") @map("vocab_review_mode")
+  webReviewPausedAt       DateTime?        @map("web_review_paused_at")
   createdAt               DateTime         @default(now()) @map("created_at")
   updatedAt               DateTime         @updatedAt @map("updated_at")
 
@@ -1140,11 +1150,24 @@ model SavedWord {
    * uncategorized.
    */
   category   String?
+  /**
+   * Spaced-repetition state for the "Từ đã lưu" review mode — same fields
+   * and rules as UserVocabulary (computeNextReview), but on the saved word
+   * itself so learner-added words with no VocabularyWord can be scheduled
+   * too. A newly saved word is due the same day.
+   */
+  repetitions    Int       @default(0)
+  intervalDays   Int       @default(0) @map("interval_days")
+  easeFactor     Float     @default(2.5) @map("ease_factor")
+  nextReviewDate DateTime  @default(now()) @map("next_review_date") @db.Date
+  lastReviewedAt DateTime? @map("last_reviewed_at")
+  isLearned      Boolean   @default(false) @map("is_learned")
   createdAt  DateTime @default(now()) @map("created_at")
 
   user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, word])
+  @@index([userId, nextReviewDate])
   @@map("saved_words")
 }
 

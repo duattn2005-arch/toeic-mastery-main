@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Crown, FileDown, Gamepad2, Loader2, Star } from "lucide-react";
+import { CalendarClock, Crown, FileDown, Gamepad2, Loader2, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -49,10 +49,12 @@ export function SavedWordsManager({
   words,
   categories,
   isPro,
+  savedReview = false,
 }: {
   words: SavedWordRow[];
   categories: string[];
   isPro: boolean;
+  savedReview?: boolean;
 }) {
   const router = useRouter();
   const [filter, setFilter] = React.useState<string>(ALL);
@@ -184,6 +186,13 @@ export function SavedWordsManager({
             <Gamepad2 className="size-4" /> {studyLabel}
           </Link>
         </Button>
+        {savedReview && (
+        <Button asChild variant="outline" size="sm" className="w-fit">
+          <Link href="/vocabulary/review" title="Ôn toàn bộ từ đã lưu theo lịch lặp lại ngắt quãng (chọn chế độ “Từ đã lưu”)">
+            <CalendarClock className="size-4" /> Ôn ngắt quãng
+          </Link>
+        </Button>
+        )}
         <AddCustomWordsDialog existingCategories={categories} />
         <Button type="button" data-tour="bookmarks-export" variant="outline" size="sm" className="w-fit" onClick={handleExportClick}>
           <FileDown className="size-4" /> Xuất file

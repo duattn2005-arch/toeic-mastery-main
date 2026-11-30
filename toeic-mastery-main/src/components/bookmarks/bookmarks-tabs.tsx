@@ -34,11 +34,14 @@ export function BookmarksTabs({
   savedWords,
   categories,
   isPro,
+  savedReview = false,
 }: {
   questionBookmarks: Bookmarks["questionBookmarks"];
   savedWords: Bookmarks["savedWords"];
   categories: string[];
   isPro: boolean;
+  /** Show the "Ôn ngắt quãng" link (allow-listed accounts only). */
+  savedReview?: boolean;
 }) {
   const [activeTab, setActiveTab] = React.useState("vocabulary");
   const hasSavedWords = savedWords.length > 0;
@@ -153,6 +156,7 @@ export function BookmarksTabs({
             }))}
             categories={categories}
             isPro={isPro}
+            savedReview={savedReview}
           />
         )}
       </TabsContent>
