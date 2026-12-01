@@ -4,7 +4,7 @@ import { BookA } from "lucide-react";
 import { requireUser, isPro } from "@/lib/auth";
 import { getBookmarks } from "@/lib/data/bookmarks";
 import { canUseSavedWordReview } from "@/lib/constants/saved-word-review";
-import { autoRestoreSavedWordsOnce } from "@/lib/data/saved-word-restore";
+import { autoRestoreSavedWordsOnce, undoLookupRestoreOnce } from "@/lib/data/saved-word-restore";
 import { BookmarksTabs } from "@/components/bookmarks/bookmarks-tabs";
 import { DictionarySearch } from "@/components/dictionary/dictionary-search";
 
@@ -14,7 +14,11 @@ export default async function BookmarksPage() {
   const profile = await requireUser();
   const savedReview = canUseSavedWordReview(profile.email);
   // One time: bring back the saved words earlier right answers removed.
-  if (savedReview) await autoRestoreSavedWordsOnce(profile.id).catch((err) => console.error("saved words auto-restore failed", err));
+  if (savedReview) {
+    await autoRestoreSavedWordsOnce(profile.id).catch((err) => console.error("saved words auto-restore failed", err));
+    // ...and take back the dictionary lookups that restore wrongly added.
+    await undoLookupRestoreOnce(profile.id).catch((err) => console.error("undo lookup restore failed", err));
+  }
   const { questionBookmarks, savedWords } = await getBookmarks(profile.id, isPro(profile));
   const categories = [...new Set(savedWords.map((w) => w.category).filter((c): c is string => !!c))].sort();
 

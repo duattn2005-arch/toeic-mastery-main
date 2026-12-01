@@ -211,6 +211,20 @@ export async function updateSavedWordAction(id: string, input: SavedWordEdit): P
   return {};
 }
 
+/** Moves many saved words (by id) into one topic; null = chưa phân loại. */
+export async function setSavedWordsCategoryAction(ids: string[], category: string | null): Promise<ActionResult & { count?: number }> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { error: "Vui lòng đăng nhập" };
+  if (ids.length === 0) return { count: 0 };
+
+  const res = await db.savedWord.updateMany({
+    where: { userId: profile.id, id: { in: ids.slice(0, 5000) } },
+    data: { category: category?.trim().slice(0, 60) || null },
+  });
+  revalidatePath("/bookmarks");
+  return { count: res.count };
+}
+
 export async function updateSavedWordNoteAction(word: string, note: string): Promise<ActionResult> {
   const profile = await getCurrentProfile();
   if (!profile) return { error: "Vui lòng đăng nhập" };
