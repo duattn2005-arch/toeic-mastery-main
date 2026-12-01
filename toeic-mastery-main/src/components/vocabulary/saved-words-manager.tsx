@@ -4,12 +4,13 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CalendarClock, Crown, FileDown, Gamepad2, History, Loader2, Pencil, Star } from "lucide-react";
+import { CalendarClock, Crown, FileDown, Gamepad2, Loader2, Pencil, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AddCustomWordsDialog } from "@/components/vocabulary/add-custom-words-dialog";
-import { restoreStudiedWordsAction, setSavedWordCategoryAction } from "@/lib/actions/dictionary";
+import { setSavedWordCategoryAction } from "@/lib/actions/dictionary";
+import { RestoreSavedWordsDialog } from "@/components/vocabulary/restore-saved-words-dialog";
 import { VOCAB_STATUS_LABEL, type VocabStatus } from "@/lib/services/spaced-repetition";
 import { cn } from "@/lib/utils";
 import { trackEvent } from "@/lib/analytics";
@@ -78,7 +79,6 @@ export function SavedWordsManager({
   const [exporting, setExporting] = React.useState(false);
 
   const [statusFilter, setStatusFilter] = React.useState<string>(ALL_STATUS);
-  const [restoring, startRestore] = React.useTransition();
   const filtered = words.filter((w) => {
     if (savedReview && statusFilter !== ALL_STATUS && (w.status ?? "new") !== statusFilter) return false;
     if (filter === ALL) return true;
@@ -86,18 +86,6 @@ export function SavedWordsManager({
     return w.category === filter;
   });
   const statusCount = (s: VocabStatus) => words.filter((w) => (w.status ?? "new") === s).length;
-
-  function restoreStudied() {
-    startRestore(async () => {
-      const res = await restoreStudiedWordsAction();
-      if (res.error) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success(res.count ? `Đã thêm lại ${res.count} từ đã học vào Đã lưu` : "Không còn từ đã học nào thiếu trong Đã lưu");
-      router.refresh();
-    });
-  }
 
   const groups = React.useMemo(() => {
     const map = new Map<string, { label: string; items: SavedWordRow[] }>();
@@ -225,19 +213,7 @@ export function SavedWordsManager({
         </Button>
         )}
         <AddCustomWordsDialog existingCategories={categories} />
-        {savedReview && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="w-fit"
-            disabled={restoring}
-            onClick={restoreStudied}
-            title="Thêm lại vào Đã lưu mọi từ bạn đã học trên web (giữ nguyên trạng thái và lịch ôn)"
-          >
-            {restoring ? <Loader2 className="size-4 animate-spin" /> : <History className="size-4" />} Khôi phục từ đã học
-          </Button>
-        )}
+        {savedReview && <RestoreSavedWordsDialog />}
         <Button type="button" data-tour="bookmarks-export" variant="outline" size="sm" className="w-fit" onClick={handleExportClick}>
           <FileDown className="size-4" /> Xuất file
           {!isPro && <Crown className="size-3.5 text-amber-500" />}

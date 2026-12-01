@@ -9,6 +9,7 @@ import { normalizeIpa, normalizePartOfSpeech } from "@/lib/vocab-import";
 import { fillMissingVocabDetails } from "@/lib/services/vocab-fill";
 import { MAX_AI_ROWS } from "@/lib/services/vocab-ai";
 import { canUseSavedWordReview } from "@/lib/constants/saved-word-review";
+import { findRestoreCandidates, restoreSavedWords, type RestoreCandidate } from "@/lib/data/saved-word-restore";
 
 export interface ActionResult {
   error?: string;
@@ -266,54 +267,26 @@ export async function ensureSavedWordAction(word: string): Promise<void> {
   revalidatePath("/bookmarks");
 }
 
-/** Puts every word the learner has studied on the web (UserVocabulary)
- * back into Đã lưu — the ones earlier right answers removed — keeping each
- * word's review schedule and status. Allow-listed accounts only. */
-export async function restoreStudiedWordsAction(): Promise<ActionResult & { count?: number }> {
+/** Every word that left a trace on this account (studied on the web, old
+ * star, dictionary lookup) but isn't in Đã lưu now. Allow-listed only. */
+export async function getRestoreCandidatesAction(): Promise<ActionResult & { candidates?: RestoreCandidate[] }> {
+  const profile = await getCurrentProfile();
+  if (!profile) return { error: "Vui lòng đăng nhập" };
+  if (!canUseSavedWordReview(profile.email)) return { error: "Tính năng chưa mở cho tài khoản này" };
+  return { candidates: await findRestoreCandidates(profile.id) };
+}
+
+/** Puts the picked words back into Đã lưu (keeping web study progress). */
+export async function restoreSavedWordsAction(words: string[]): Promise<ActionResult & { count?: number }> {
   const profile = await getCurrentProfile();
   if (!profile) return { error: "Vui lòng đăng nhập" };
   if (!canUseSavedWordReview(profile.email)) return { error: "Tính năng chưa mở cho tài khoản này" };
 
-  const [studied, starred] = await Promise.all([
-    db.userVocabulary.findMany({
-      where: { userId: profile.id },
-      include: { vocabularyWord: { select: { word: true } } },
-    }),
-    // Older vocabulary stars were kept as VOCABULARY bookmarks, not SavedWord.
-    db.bookmark.findMany({
-      where: { userId: profile.id, type: "VOCABULARY", vocabularyWordId: { not: null } },
-      select: { vocabularyWord: { select: { word: true } } },
-    }),
-  ]);
-  const seen = new Set<string>();
-  const rows = studied.flatMap((u) => {
-    const word = u.vocabularyWord.word.trim().toLowerCase();
-    if (!word || seen.has(word)) return [];
-    seen.add(word);
-    return [
-      {
-        userId: profile.id,
-        word,
-        repetitions: u.repetitions,
-        intervalDays: u.intervalDays,
-        easeFactor: u.easeFactor,
-        nextReviewDate: u.nextReviewDate,
-        lastReviewedAt: u.lastReviewedAt,
-        isLearned: u.isLearned,
-      },
-    ];
-  });
-  for (const b of starred) {
-    const word = b.vocabularyWord?.word.trim().toLowerCase();
-    if (!word || seen.has(word)) continue;
-    seen.add(word);
-    rows.push({ userId: profile.id, word, repetitions: 0, intervalDays: 0, easeFactor: 2.5, nextReviewDate: new Date(), lastReviewedAt: null, isLearned: false });
-  }
-  const res = rows.length > 0 ? await db.savedWord.createMany({ data: rows, skipDuplicates: true }) : { count: 0 };
-
+  const candidates = await findRestoreCandidates(profile.id);
+  const count = await restoreSavedWords(profile.id, words, new Map(candidates.map((c) => [c.word, c.firstSeenAt])));
   revalidatePath("/bookmarks");
   revalidatePath("/vocabulary/review");
-  return { count: res.count };
+  return { count };
 }
 
 export async function unsaveWordIfExistsAction(word: string): Promise<void> {
