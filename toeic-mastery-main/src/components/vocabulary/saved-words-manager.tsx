@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AddCustomWordsDialog } from "@/components/vocabulary/add-custom-words-dialog";
-import { setSavedWordCategoryAction } from "@/lib/actions/dictionary";
+import { setSavedWordCategoryAction, setSavedWordsCategoryAction } from "@/lib/actions/dictionary";
 import { RestoreSavedWordsDialog } from "@/components/vocabulary/restore-saved-words-dialog";
 import { VOCAB_STATUS_LABEL, type VocabStatus } from "@/lib/services/spaced-repetition";
 import { cn } from "@/lib/utils";
@@ -126,6 +126,24 @@ export function SavedWordsManager({
   function changeFilter(value: string) {
     setFilter(value);
     setSelected(new Set());
+  }
+
+  const [bulkCategory, setBulkCategory] = React.useState("");
+  const [movingMany, startMovingMany] = React.useTransition();
+  function moveSelectedToCategory() {
+    const ids = [...selected];
+    const name = bulkCategory.trim();
+    startMovingMany(async () => {
+      const res = await setSavedWordsCategoryAction(ids, name || null);
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(`Đã chuyển ${res.count ?? 0} từ vào ${name ? `"${name}"` : "Chưa phân loại"}`);
+      setSelected(new Set());
+      setBulkCategory("");
+      router.refresh();
+    });
   }
 
   async function moveToCategory(word: string, category: string) {
@@ -254,7 +272,7 @@ export function SavedWordsManager({
         )}
       </div>
 
-      <div className="flex items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
         <button type="button" onClick={selectAll} className="font-medium text-primary hover:underline">
           Chọn tất cả ({filtered.length})
         </button>
@@ -262,6 +280,33 @@ export function SavedWordsManager({
           <button type="button" onClick={() => setSelected(new Set())} className="text-muted-foreground hover:underline">
             Bỏ chọn ({selected.size})
           </button>
+        )}
+        {selected.size > 0 && (
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              moveSelectedToCategory();
+            }}
+          >
+            <input
+              value={bulkCategory}
+              onChange={(e) => setBulkCategory(e.target.value)}
+              list="bulk-categories"
+              maxLength={60}
+              placeholder="Chủ đề (trống = chưa phân loại)"
+              className="h-8 w-48 rounded-md border border-input bg-card px-2 text-xs"
+              aria-label="Chủ đề cho các từ đã chọn"
+            />
+            <datalist id="bulk-categories">
+              {categories.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+            <Button type="submit" size="sm" variant="outline" className="h-8" disabled={movingMany}>
+              {movingMany && <Loader2 className="size-3.5 animate-spin" />} Chuyển {selected.size} từ
+            </Button>
+          </form>
         )}
       </div>
 

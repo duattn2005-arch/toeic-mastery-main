@@ -6,12 +6,12 @@ import { db } from "@/lib/db";
  * in a flashcard/quiz/game used to delete the word, and in the "Từ đã lưu"
  * review that emptied the list (fixed by keeping words for allow-listed
  * accounts, see unsaveWordIfExistsAction). The deleted rows are gone, so
- * this rebuilds them from every trace the account left: words studied on
- * the web (with their review progress), old-style vocabulary stars, and
- * dictionary lookups.
+ * this rebuilds them from the traces that mean "saved": words studied on
+ * the web (with their review progress) and old-style vocabulary stars.
+ * Dictionary lookups are NOT used: looking a word up is not saving it.
  */
 
-export type RestoreSource = "web" | "star" | "lookup";
+export type RestoreSource = "web" | "star";
 
 export interface RestoreCandidate {
   word: string;
@@ -24,10 +24,8 @@ export interface RestoreCandidate {
   lastSeenAt: string | null;
 }
 
-const MAX_LOOKUP_CANDIDATES = 2000;
-
 export async function findRestoreCandidates(userId: string): Promise<RestoreCandidate[]> {
-  const [saved, studied, starred, lookups] = await Promise.all([
+  const [saved, studied, starred] = await Promise.all([
     db.savedWord.findMany({ where: { userId }, select: { word: true } }),
     db.userVocabulary.findMany({
       where: { userId },
@@ -37,14 +35,6 @@ export async function findRestoreCandidates(userId: string): Promise<RestoreCand
     db.bookmark.findMany({
       where: { userId, type: "VOCABULARY", vocabularyWordId: { not: null } },
       select: { createdAt: true, vocabularyWord: { select: { word: true, meaningVi: true } } },
-    }),
-    db.dictionaryHistory.groupBy({
-      by: ["word"],
-      where: { userId },
-      _min: { createdAt: true },
-      _max: { createdAt: true },
-      orderBy: { _max: { createdAt: "desc" } },
-      take: MAX_LOOKUP_CANDIDATES,
     }),
   ]);
 
@@ -62,7 +52,6 @@ export async function findRestoreCandidates(userId: string): Promise<RestoreCand
   };
   for (const u of studied) add(u.vocabularyWord.word, "web", u.createdAt, u.lastReviewedAt ?? u.createdAt, u.vocabularyWord.meaningVi);
   for (const b of starred) add(b.vocabularyWord?.word, "star", b.createdAt, b.createdAt, b.vocabularyWord?.meaningVi ?? null);
-  for (const l of lookups) add(l.word, "lookup", l._min.createdAt, l._max.createdAt, null);
 
   const missingMeaning = [...byWord.values()].filter((c) => !c.meaningVi).map((c) => c.word);
   if (missingMeaning.length > 0) {
@@ -144,6 +133,74 @@ export async function autoRestoreSavedWordsOnce(userId: string): Promise<number>
     return count;
   } catch (err) {
     // Let the next visit try again.
+    await db.appSetting.delete({ where: { key } }).catch(() => {});
+    throw err;
+  }
+}
+
+const undoLookupKey = (userId: string) => `saved-words-lookup-undo:${userId}`;
+
+/**
+ * Undoes the part of the first auto-restore (PR #58) that wrongly treated
+ * dictionary lookups as saved words. A row it added from a lookup alone is
+ * recognisable exactly: dated to the word's first lookup to the
+ * millisecond, not studied on the web, not an old star. It is only removed
+ * if the learner hasn't touched it since (no meaning, note, topic, IPA,
+ * type, example, favourite or review). Runs once per account.
+ */
+export async function undoLookupRestoreOnce(userId: string): Promise<number> {
+  const key = undoLookupKey(userId);
+  const [done, restored] = await Promise.all([
+    db.appSetting.findUnique({ where: { key } }),
+    db.appSetting.findUnique({ where: { key: autoRestoreKey(userId) } }),
+  ]);
+  if (done || !restored) return 0;
+  try {
+    await db.appSetting.create({ data: { key, value: "running", updatedBy: userId } });
+  } catch {
+    return 0;
+  }
+  try {
+    const [lookups, studied, starred, untouched] = await Promise.all([
+      db.dictionaryHistory.groupBy({ by: ["word"], where: { userId }, _min: { createdAt: true } }),
+      db.userVocabulary.findMany({ where: { userId }, select: { vocabularyWord: { select: { word: true } } } }),
+      db.bookmark.findMany({
+        where: { userId, type: "VOCABULARY", vocabularyWordId: { not: null } },
+        select: { vocabularyWord: { select: { word: true } } },
+      }),
+      db.savedWord.findMany({
+        where: {
+          userId,
+          lastReviewedAt: null,
+          meaningVi: null,
+          note: null,
+          category: null,
+          ipa: null,
+          partOfSpeech: null,
+          exampleEn: null,
+          isFavorite: false,
+        },
+        select: { id: true, word: true, createdAt: true },
+      }),
+    ]);
+    const firstLookup = new Map<string, number>();
+    for (const l of lookups) {
+      const w = l.word.trim().toLowerCase();
+      const t = l._min.createdAt?.getTime();
+      if (t === undefined) continue;
+      const prev = firstLookup.get(w);
+      if (prev === undefined || t < prev) firstLookup.set(w, t);
+    }
+    const kept = new Set<string>();
+    for (const r of [...studied, ...starred]) {
+      const w = r.vocabularyWord?.word.trim().toLowerCase();
+      if (w) kept.add(w);
+    }
+    const ids = untouched.filter((s) => !kept.has(s.word) && firstLookup.get(s.word) === s.createdAt.getTime()).map((s) => s.id);
+    const res = ids.length > 0 ? await db.savedWord.deleteMany({ where: { id: { in: ids }, userId } }) : { count: 0 };
+    await db.appSetting.update({ where: { key }, data: { value: `${new Date().toISOString()} removed=${res.count}` } });
+    return res.count;
+  } catch (err) {
     await db.appSetting.delete({ where: { key } }).catch(() => {});
     throw err;
   }

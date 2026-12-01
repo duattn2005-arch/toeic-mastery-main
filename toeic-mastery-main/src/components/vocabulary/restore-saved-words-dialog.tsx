@@ -15,12 +15,10 @@ import type { RestoreCandidate, RestoreSource } from "@/lib/data/saved-word-rest
 const SOURCE_LABEL: Record<RestoreSource, string> = {
   web: "Đã học trên web",
   star: "Đánh dấu sao cũ",
-  lookup: "Đã tra từ điển",
 };
 const SOURCE_STYLE: Record<RestoreSource, string> = {
   web: "bg-primary/10 text-primary",
   star: "bg-warning/15 text-warning",
-  lookup: "bg-muted text-muted-foreground",
 };
 
 /** "Khôi phục từ" — lists every word this account studied, starred or
@@ -96,7 +94,7 @@ export function RestoreSavedWordsDialog() {
         size="sm"
         className="w-fit"
         onClick={() => void openDialog()}
-        title="Đưa lại vào Đã lưu các từ bạn đã học, đánh dấu hoặc tra trước đây"
+        title="Đưa lại vào Đã lưu các từ bạn đã học hoặc đánh dấu trước đây"
       >
         <History className="size-4" /> Khôi phục từ
       </Button>
@@ -106,7 +104,7 @@ export function RestoreSavedWordsDialog() {
           <DialogHeader>
             <DialogTitle>Khôi phục từ vào Đã lưu</DialogTitle>
             <DialogDescription>
-              Các từ bạn từng học trên web, đánh dấu sao hoặc tra từ điển nhưng hiện không có trong Đã lưu. Tích chọn từ muốn đưa lại rồi bấm Khôi phục.
+              Các từ bạn từng học trên web hoặc đánh dấu sao nhưng hiện không có trong Đã lưu (từ chỉ tra từ điển không được tính). Tích chọn từ muốn đưa lại rồi bấm Khôi phục.
             </DialogDescription>
           </DialogHeader>
 
@@ -129,7 +127,7 @@ export function RestoreSavedWordsDialog() {
                 <button type="button" className="text-muted-foreground hover:underline" onClick={() => setMany(shown.map((c) => c.word), false)}>
                   Bỏ chọn{q ? " kết quả" : " tất cả"}
                 </button>
-                {(["web", "star", "lookup"] as const).map((s) => {
+                {(["web", "star"] as const).map((s) => {
                   const words = bySource(s);
                   if (words.length === 0) return null;
                   const allOn = words.every((w) => picked.has(w));
