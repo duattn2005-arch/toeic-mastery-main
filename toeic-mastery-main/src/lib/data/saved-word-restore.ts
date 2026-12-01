@@ -1,0 +1,150 @@
+import "server-only";
+import { db } from "@/lib/db";
+
+/**
+ * Bringing back saved words that were removed from Đã lưu — a right answer
+ * in a flashcard/quiz/game used to delete the word, and in the "Từ đã lưu"
+ * review that emptied the list (fixed by keeping words for allow-listed
+ * accounts, see unsaveWordIfExistsAction). The deleted rows are gone, so
+ * this rebuilds them from every trace the account left: words studied on
+ * the web (with their review progress), old-style vocabulary stars, and
+ * dictionary lookups.
+ */
+
+export type RestoreSource = "web" | "star" | "lookup";
+
+export interface RestoreCandidate {
+  word: string;
+  meaningVi: string | null;
+  sources: RestoreSource[];
+  /** Earliest trace (study / star / lookup), ISO — the restored word is
+   * dated to it so it lands back near where it was in the list. */
+  firstSeenAt: string | null;
+  /** Most recent trace, ISO — for sorting the picker. */
+  lastSeenAt: string | null;
+}
+
+const MAX_LOOKUP_CANDIDATES = 2000;
+
+export async function findRestoreCandidates(userId: string): Promise<RestoreCandidate[]> {
+  const [saved, studied, starred, lookups] = await Promise.all([
+    db.savedWord.findMany({ where: { userId }, select: { word: true } }),
+    db.userVocabulary.findMany({
+      where: { userId },
+      select: { lastReviewedAt: true, createdAt: true, vocabularyWord: { select: { word: true, meaningVi: true } } },
+    }),
+    // Older vocabulary stars were kept as VOCABULARY bookmarks, not SavedWord.
+    db.bookmark.findMany({
+      where: { userId, type: "VOCABULARY", vocabularyWordId: { not: null } },
+      select: { createdAt: true, vocabularyWord: { select: { word: true, meaningVi: true } } },
+    }),
+    db.dictionaryHistory.groupBy({
+      by: ["word"],
+      where: { userId },
+      _min: { createdAt: true },
+      _max: { createdAt: true },
+      orderBy: { _max: { createdAt: "desc" } },
+      take: MAX_LOOKUP_CANDIDATES,
+    }),
+  ]);
+
+  const inSaved = new Set(saved.map((s) => s.word.toLowerCase()));
+  const byWord = new Map<string, RestoreCandidate>();
+  const add = (raw: string | undefined, source: RestoreSource, first: Date | null, last: Date | null, meaningVi: string | null) => {
+    const word = raw?.trim().toLowerCase();
+    if (!word || word.length > 80 || inSaved.has(word)) return;
+    const c = byWord.get(word) ?? { word, meaningVi: null, sources: [], firstSeenAt: null, lastSeenAt: null };
+    if (!c.sources.includes(source)) c.sources.push(source);
+    if (!c.meaningVi && meaningVi) c.meaningVi = meaningVi;
+    if (first && (!c.firstSeenAt || first.toISOString() < c.firstSeenAt)) c.firstSeenAt = first.toISOString();
+    if (last && (!c.lastSeenAt || last.toISOString() > c.lastSeenAt)) c.lastSeenAt = last.toISOString();
+    byWord.set(word, c);
+  };
+  for (const u of studied) add(u.vocabularyWord.word, "web", u.createdAt, u.lastReviewedAt ?? u.createdAt, u.vocabularyWord.meaningVi);
+  for (const b of starred) add(b.vocabularyWord?.word, "star", b.createdAt, b.createdAt, b.vocabularyWord?.meaningVi ?? null);
+  for (const l of lookups) add(l.word, "lookup", l._min.createdAt, l._max.createdAt, null);
+
+  const missingMeaning = [...byWord.values()].filter((c) => !c.meaningVi).map((c) => c.word);
+  if (missingMeaning.length > 0) {
+    const entries = await db.dictionaryEntry.findMany({ where: { word: { in: missingMeaning } }, select: { word: true, meaningVi: true } });
+    for (const e of entries) {
+      const c = byWord.get(e.word);
+      if (c && e.meaningVi) c.meaningVi = e.meaningVi;
+    }
+  }
+
+  return [...byWord.values()].sort((x, y) => (y.lastSeenAt ?? "").localeCompare(x.lastSeenAt ?? ""));
+}
+
+/** Puts `words` back into Đã lưu. A word studied on the web keeps its review
+ * schedule and status; any other word starts as Chưa học. Each is dated to
+ * its first trace. Words already saved are left alone. */
+export async function restoreSavedWords(userId: string, words: string[], firstSeen: Map<string, string | null> = new Map()): Promise<number> {
+  const picked = [...new Set(words.map((w) => w.trim().toLowerCase()).filter((w) => w && w.length <= 80))].slice(0, 5000);
+  if (picked.length === 0) return 0;
+
+  const studied = await db.userVocabulary.findMany({
+    where: { userId, vocabularyWord: { word: { in: picked, mode: "insensitive" } } },
+    select: {
+      repetitions: true,
+      intervalDays: true,
+      easeFactor: true,
+      nextReviewDate: true,
+      lastReviewedAt: true,
+      isLearned: true,
+      createdAt: true,
+      vocabularyWord: { select: { word: true } },
+    },
+  });
+  const srsByWord = new Map(studied.map((u) => [u.vocabularyWord.word.toLowerCase(), u]));
+
+  const rows = picked.map((word) => {
+    const u = srsByWord.get(word);
+    const seen = firstSeen.get(word);
+    const createdAt = seen ? new Date(seen) : (u?.createdAt ?? new Date());
+    return u
+      ? {
+          userId,
+          word,
+          createdAt,
+          repetitions: u.repetitions,
+          intervalDays: u.intervalDays,
+          easeFactor: u.easeFactor,
+          nextReviewDate: u.nextReviewDate,
+          lastReviewedAt: u.lastReviewedAt,
+          isLearned: u.isLearned,
+        }
+      : { userId, word, createdAt };
+  });
+  const res = await db.savedWord.createMany({ data: rows, skipDuplicates: true });
+  return res.count;
+}
+
+const autoRestoreKey = (userId: string) => `saved-words-auto-restored:${userId}`;
+
+/** Runs once per account (marker in app_settings): restores every candidate
+ * without the learner having to pick — they can delete extras themselves. */
+export async function autoRestoreSavedWordsOnce(userId: string): Promise<number> {
+  const key = autoRestoreKey(userId);
+  if (await db.appSetting.findUnique({ where: { key } })) return 0;
+  // Claim first so two page loads at once don't both run it.
+  try {
+    await db.appSetting.create({ data: { key, value: "running", updatedBy: userId } });
+  } catch {
+    return 0;
+  }
+  try {
+    const candidates = await findRestoreCandidates(userId);
+    const count = await restoreSavedWords(
+      userId,
+      candidates.map((c) => c.word),
+      new Map(candidates.map((c) => [c.word, c.firstSeenAt]))
+    );
+    await db.appSetting.update({ where: { key }, data: { value: `${new Date().toISOString()} restored=${count}` } });
+    return count;
+  } catch (err) {
+    // Let the next visit try again.
+    await db.appSetting.delete({ where: { key } }).catch(() => {});
+    throw err;
+  }
+}
