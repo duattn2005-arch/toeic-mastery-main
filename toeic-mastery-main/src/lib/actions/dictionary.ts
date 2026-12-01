@@ -274,10 +274,17 @@ export async function restoreStudiedWordsAction(): Promise<ActionResult & { coun
   if (!profile) return { error: "Vui lòng đăng nhập" };
   if (!canUseSavedWordReview(profile.email)) return { error: "Tính năng chưa mở cho tài khoản này" };
 
-  const studied = await db.userVocabulary.findMany({
-    where: { userId: profile.id },
-    include: { vocabularyWord: { select: { word: true } } },
-  });
+  const [studied, starred] = await Promise.all([
+    db.userVocabulary.findMany({
+      where: { userId: profile.id },
+      include: { vocabularyWord: { select: { word: true } } },
+    }),
+    // Older vocabulary stars were kept as VOCABULARY bookmarks, not SavedWord.
+    db.bookmark.findMany({
+      where: { userId: profile.id, type: "VOCABULARY", vocabularyWordId: { not: null } },
+      select: { vocabularyWord: { select: { word: true } } },
+    }),
+  ]);
   const seen = new Set<string>();
   const rows = studied.flatMap((u) => {
     const word = u.vocabularyWord.word.trim().toLowerCase();
@@ -296,6 +303,12 @@ export async function restoreStudiedWordsAction(): Promise<ActionResult & { coun
       },
     ];
   });
+  for (const b of starred) {
+    const word = b.vocabularyWord?.word.trim().toLowerCase();
+    if (!word || seen.has(word)) continue;
+    seen.add(word);
+    rows.push({ userId: profile.id, word, repetitions: 0, intervalDays: 0, easeFactor: 2.5, nextReviewDate: new Date(), lastReviewedAt: null, isLearned: false });
+  }
   const res = rows.length > 0 ? await db.savedWord.createMany({ data: rows, skipDuplicates: true }) : { count: 0 };
 
   revalidatePath("/bookmarks");
