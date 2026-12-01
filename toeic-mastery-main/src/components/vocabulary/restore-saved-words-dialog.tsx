@@ -13,11 +13,11 @@ import { getRestoreCandidatesAction, restoreSavedWordsAction } from "@/lib/actio
 import type { RestoreCandidate, RestoreSource } from "@/lib/data/saved-word-restore";
 
 const SOURCE_LABEL: Record<RestoreSource, string> = {
-  web: "Đã học trên web",
+  again: "Từng tự lưu khi trả lời sai",
   star: "Đánh dấu sao cũ",
 };
 const SOURCE_STYLE: Record<RestoreSource, string> = {
-  web: "bg-primary/10 text-primary",
+  again: "bg-primary/10 text-primary",
   star: "bg-warning/15 text-warning",
 };
 
@@ -94,7 +94,7 @@ export function RestoreSavedWordsDialog() {
         size="sm"
         className="w-fit"
         onClick={() => void openDialog()}
-        title="Đưa lại vào Đã lưu các từ bạn đã học hoặc đánh dấu trước đây"
+        title="Đưa lại vào Đã lưu các từ từng nằm trong Đã lưu trước đây"
       >
         <History className="size-4" /> Khôi phục từ
       </Button>
@@ -104,7 +104,7 @@ export function RestoreSavedWordsDialog() {
           <DialogHeader>
             <DialogTitle>Khôi phục từ vào Đã lưu</DialogTitle>
             <DialogDescription>
-              Các từ bạn từng học trên web hoặc đánh dấu sao nhưng hiện không có trong Đã lưu (từ chỉ tra từ điển không được tính). Tích chọn từ muốn đưa lại rồi bấm Khôi phục.
+              Các từ từng nằm trong Đã lưu (được tự lưu khi bạn trả lời sai, hoặc đánh dấu sao kiểu cũ) nhưng hiện không có. Từ chỉ học hoặc chỉ tra không được tính. Tích chọn từ muốn đưa lại rồi bấm Khôi phục.
             </DialogDescription>
           </DialogHeader>
 
@@ -127,7 +127,7 @@ export function RestoreSavedWordsDialog() {
                 <button type="button" className="text-muted-foreground hover:underline" onClick={() => setMany(shown.map((c) => c.word), false)}>
                   Bỏ chọn{q ? " kết quả" : " tất cả"}
                 </button>
-                {(["web", "star"] as const).map((s) => {
+                {(["again", "star"] as const).map((s) => {
                   const words = bySource(s);
                   if (words.length === 0) return null;
                   const allOn = words.every((w) => picked.has(w));
