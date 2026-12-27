@@ -5,6 +5,7 @@ import type { ErrorTypeStat, MistakeQuestionStat, MistakeScope } from "@/lib/blo
 import { PART_META } from "@/lib/constants/toeic";
 import { cn } from "@/lib/utils";
 import type { TestPart } from "@/generated/prisma/enums";
+import { ExplanationView } from "@/components/exam/explanation-view";
 
 const VISIBLE_QUESTIONS = 5;
 const CHIP = "rounded-full px-2 py-0.5 text-[11px] font-semibold";
@@ -102,7 +103,7 @@ function QuestionBody({ q, detail }: { q: MistakeQuestionStat; detail: MistakeDe
       {detail?.explanationVi && (
         <div>
           <p className="font-semibold">Lời giải</p>
-          <p className="mt-0.5 whitespace-pre-line text-foreground/90">{detail.explanationVi}</p>
+          <ExplanationView text={detail.explanationVi} className="mt-0.5 text-foreground/90" />
         </div>
       )}
       {q.reviewAttemptId && (

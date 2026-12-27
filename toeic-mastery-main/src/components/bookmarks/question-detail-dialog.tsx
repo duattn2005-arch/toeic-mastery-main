@@ -6,6 +6,7 @@ import { PassageViewer } from "@/components/exam/passage-viewer";
 import { AnswerOptionList } from "@/components/exam/answer-option";
 import { PART_META } from "@/lib/constants/toeic";
 import type { MistakeQuestion } from "@/lib/data/mistakes";
+import { ExplanationView } from "@/components/exam/explanation-view";
 
 const AUDIO_ONLY_PARTS = new Set(["PART1", "PART2"]);
 
@@ -50,7 +51,7 @@ export function QuestionDetailDialog({ question, onClose }: { question: MistakeQ
 
           <AnswerOptionList options={question.options} selectedLabel={null} correctLabel={question.correctLabel} onSelect={() => {}} disabled />
 
-          <p className="whitespace-pre-line text-xs text-muted-foreground">{question.explanationVi}</p>
+          <ExplanationView text={question.explanationVi} className="text-xs text-muted-foreground" />
         </div>
       </DialogContent>
     </Dialog>

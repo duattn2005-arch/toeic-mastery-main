@@ -16,6 +16,7 @@ import { FREE_ANSWER_REVEALS_PER_PART_PER_DAY } from "@/lib/constants/limits";
 import type { ExamData } from "@/lib/data/exam";
 import type { ExamQuestion } from "@/store/exam-store";
 import { ListeningAudioTour } from "@/components/listening/listening-audio-tour";
+import { ExplanationView } from "@/components/exam/explanation-view";
 
 interface RevealData {
   correctLabel: string;
@@ -211,7 +212,7 @@ export function ExamQuestionPanel({
                   <p>
                     <span className="font-semibold text-success">Đáp án đúng: {reveal.correctLabel}</span>
                   </p>
-                  <p className="whitespace-pre-line text-foreground/90">{reveal.explanationVi}</p>
+                  <ExplanationView text={reveal.explanationVi} className="text-foreground/90" />
                   {reveal.transcript && (
                     <details className="mt-1">
                       <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Xem transcript</summary>

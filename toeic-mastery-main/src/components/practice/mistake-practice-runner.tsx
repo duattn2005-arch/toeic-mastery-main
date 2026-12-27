@@ -12,6 +12,7 @@ import { AskMentorButton } from "@/components/shared/ask-mentor-button";
 import { PART_META } from "@/lib/constants/toeic";
 import type { MistakeQuestion } from "@/lib/data/mistakes";
 import { useDictionaryHintTutorial } from "@/hooks/use-dictionary-hint-tutorial";
+import { ExplanationView } from "@/components/exam/explanation-view";
 
 
 /** Wall clock for the per-question timer (Bloom evidence), kept out of render. */
@@ -153,7 +154,7 @@ export function MistakePracticeRunner({
 
         {selected && (
           <div className="flex flex-col items-start gap-2">
-            <p className="whitespace-pre-line text-xs text-muted-foreground">{current.explanationVi}</p>
+            <ExplanationView text={current.explanationVi} className="w-full text-xs text-muted-foreground" />
             <AskMentorButton questionId={current.id} selectedLabel={selected} />
           </div>
         )}
