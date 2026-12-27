@@ -18,6 +18,7 @@ import { DECISIONS } from "@/lib/services/attempt-analysis";
 import { AskMentorButton } from "@/components/shared/ask-mentor-button";
 import { toggleQuestionBookmarkAction, saveQuestionVocabularyAction } from "@/lib/actions/bookmarks";
 import type { QuestionReview } from "@/lib/data/history";
+import { ExplanationView } from "@/components/exam/explanation-view";
 
 function StatusBadge({ review }: { review: QuestionReview }) {
   if (!review.selectedLabel) {
@@ -208,7 +209,7 @@ export function QuestionReviewCard({
 
           <div className="rounded-xl bg-accent/50 p-4 text-sm">
             <p className="font-semibold text-foreground">Giải thích</p>
-            <p className="mt-1 whitespace-pre-line text-foreground/90">{review.explanationVi}</p>
+            <ExplanationView text={review.explanationVi} className="mt-1 text-foreground/90" />
             {review.explanationLocked && (
               <Link href="/pricing" className="mt-2 inline-block text-xs font-semibold text-primary hover:underline">
                 Nâng cấp Pro để xem lời giải và transcript

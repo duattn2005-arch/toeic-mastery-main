@@ -20,6 +20,7 @@ import type { ReviewRating } from "@/lib/services/spaced-repetition";
 import { cn } from "@/lib/utils";
 import { useDictionaryHintTutorial } from "@/hooks/use-dictionary-hint-tutorial";
 import { trackEvent } from "@/lib/analytics";
+import { ExplanationView } from "@/components/exam/explanation-view";
 
 
 /** Wall clock for the per-question timer (Bloom evidence), kept out of render. */
@@ -244,7 +245,7 @@ export function QuickStudyRunner({
 
           {selected && (
             <div className="flex flex-col items-start gap-2">
-              <p className="whitespace-pre-line text-xs text-muted-foreground">{current.explanationVi}</p>
+              <ExplanationView text={current.explanationVi} className="w-full text-xs text-muted-foreground" />
               <AskMentorButton questionId={current.id} selectedLabel={selected} />
             </div>
           )}
