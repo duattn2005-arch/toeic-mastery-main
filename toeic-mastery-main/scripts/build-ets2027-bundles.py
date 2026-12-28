@@ -613,7 +613,7 @@ def build(tn):
                 q["passage"] = gkey[n][0]
             questions.append(q)
 
-    bundle = {"slug": slug, "title": f"TOEIC Mastery Test 27 - Test {T}", "description": "", "questions": questions, "passages": passages}
+    bundle = {"slug": slug, "title": f"Toeic Mastery Tếst 27 - Test {T}", "description": "", "questions": questions, "passages": passages}
     (out / "test.json").write_text(json.dumps(bundle, ensure_ascii=False, indent=1), encoding="utf8")
     print(f"{slug}: {len(questions)} questions, {len(passages)} passages, {len(list(media.iterdir()))} media files")
 
