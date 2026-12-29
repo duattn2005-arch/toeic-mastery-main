@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { isPro } from "@/lib/auth";
 import type { Profile } from "@/generated/prisma/client";
 import type { CommissionStatus } from "@/generated/prisma/enums";
 import { resolveCommissionTier, nextCommissionTier, type CommissionTier } from "@/lib/constants/referral";
@@ -41,7 +42,7 @@ export async function getReferralOverview(profile: Profile): Promise<ReferralOve
     db.profile.findMany({
       where: { referredByProfileId: profile.id },
       orderBy: { referredAt: "desc" },
-      select: { id: true, fullName: true, email: true, plan: true, referredAt: true },
+      select: { id: true, fullName: true, email: true, plan: true, proExpiresAt: true, referredAt: true },
     }),
     db.commission.groupBy({
       by: ["referredId"],
@@ -66,7 +67,11 @@ export async function getReferralOverview(profile: Profile): Promise<ReferralOve
       withdrawable: sumByStatus("WITHDRAWABLE"),
       paid: sumByStatus("PAID"),
     },
-    referredUsers: referredUsers.map((u) => ({ ...u, totalCommissionFromThem: commissionMap.get(u.id) ?? 0 })),
+    referredUsers: referredUsers.map(({ proExpiresAt, ...u }) => ({
+      ...u,
+      plan: isPro({ plan: u.plan, proExpiresAt }) ? ("PRO" as const) : ("FREE" as const),
+      totalCommissionFromThem: commissionMap.get(u.id) ?? 0,
+    })),
   };
 }
 

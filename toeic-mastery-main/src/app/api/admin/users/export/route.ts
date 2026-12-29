@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getAuthedProfileOrNull } from "@/lib/auth";
+import { getAuthedProfileOrNull, isPro } from "@/lib/auth";
 
 function csvCell(value: unknown) {
   const text = value === null || value === undefined ? "" : value instanceof Date ? value.toISOString() : String(value);
@@ -20,6 +20,7 @@ export async function GET() {
       fullName: true,
       role: true,
       plan: true,
+      proExpiresAt: true,
       currentScore: true,
       targetScore: true,
       streakCount: true,
@@ -35,7 +36,7 @@ export async function GET() {
     u.email,
     u.fullName,
     u.role,
-    u.plan,
+    isPro(u) ? "PRO" : "FREE",
     u.currentScore,
     u.targetScore,
     u.streakCount,

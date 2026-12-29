@@ -105,12 +105,13 @@ export function TopHeader({
             <Menu className="size-5" />
           </Button>
         </SheetTrigger>
-        <SheetContent side="left" className="w-72 bg-sidebar p-0 text-sidebar-foreground [&_svg]:text-current">
+        {/* h-dvh: on iOS h-full spans the large viewport, so the bottom sat under the browser toolbar */}
+        <SheetContent side="left" className="h-dvh w-72 bg-sidebar p-0 text-sidebar-foreground [&_svg]:text-current">
           <SheetHeader className="flex-row items-center gap-2.5 px-6 py-6 space-y-0">
             <EquippableLogoMark size={32} equippedShopItemId={profile.equippedShopItemId} />
             <SheetTitle className="text-sidebar-active">TOEIC Mastery</SheetTitle>
           </SheetHeader>
-          <nav className="flex flex-col gap-1 px-3">
+          <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-3 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
             {MAIN_NAV.map((item) => (
               <Link
                 key={item.href}
