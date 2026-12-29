@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
 import { db } from "@/lib/db";
-import { requireAdmin, isSuperAdmin } from "@/lib/auth";
+import { requireAdmin, isSuperAdmin, isPro } from "@/lib/auth";
 import type { Prisma } from "@/generated/prisma/client";
 import { RoleSelect } from "@/components/admin/role-select";
 import { PlanSelect } from "@/components/admin/plan-select";
@@ -27,10 +27,13 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
   const params = await searchParams;
   const q = (params.q ?? "").trim();
   const plan = params.plan === "PRO" || params.plan === "FREE" ? params.plan : null;
+  // Expired Pro keeps plan "PRO" in the DB, so filter on the effective plan (same rule as isPro).
+  const now = new Date();
+  const activePro: Prisma.ProfileWhereInput = { plan: "PRO", OR: [{ proExpiresAt: null }, { proExpiresAt: { gt: now } }] };
   const where: Prisma.ProfileWhereInput = {
     ...NOT_HIDDEN,
     ...(q ? { OR: [{ email: { contains: q, mode: "insensitive" } }, { fullName: { contains: q, mode: "insensitive" } }] } : {}),
-    ...(plan ? { plan } : {}),
+    ...(plan === "PRO" ? { AND: [activePro] } : plan === "FREE" ? { NOT: activePro } : {}),
   };
   const filtered = q || plan;
 
@@ -153,7 +156,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                   )}
                 </td>
                 <td className="px-4 py-3">
-                  <PlanSelect userId={u.id} plan={u.plan} />
+                  <PlanSelect userId={u.id} plan={isPro(u) ? "PRO" : "FREE"} />
                 </td>
               </tr>
             ))}
