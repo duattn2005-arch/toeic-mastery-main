@@ -45,7 +45,7 @@ async function sendEmailJs(templateId: string, templateParams: Record<string, st
   }
 }
 
-const useGmail = () => Boolean(process.env.GMAIL_APP_PASSWORD);
+const isGmailConfigured = () => Boolean(process.env.GMAIL_APP_PASSWORD);
 
 function layout(body: string): string {
   return `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1f2937;line-height:1.6">${body}<p style="color:#6b7280;font-size:13px;margin-top:24px">TOEIC Mastery</p></div>`;
@@ -59,7 +59,7 @@ export async function sendProConfirmationEmail(params: {
   planName: string;
   expiresAt: string;
 }): Promise<void> {
-  if (useGmail()) {
+  if (isGmailConfigured()) {
     await sendGmail(
       params.toEmail,
       "Xác nhận nâng cấp Pro thành công - TOEIC Mastery",
@@ -92,7 +92,7 @@ export async function sendPasswordResetCodeEmail(params: {
   otpCode: string;
   expiresMinutes: number;
 }): Promise<void> {
-  if (useGmail()) {
+  if (isGmailConfigured()) {
     await sendGmail(
       params.toEmail,
       `Mã đặt lại mật khẩu: ${params.otpCode} - TOEIC Mastery`,

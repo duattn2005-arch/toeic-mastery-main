@@ -34,7 +34,7 @@ export function LandingNav() {
   return (
     <>
       <div ref={sentinelRef} aria-hidden className="pointer-events-none absolute top-0 h-6 w-px" />
-      <header className="sticky top-4 z-40 mx-auto mt-4 w-[calc(100%-2rem)] max-w-4xl">
+      <header className="sticky top-4 z-40 mx-auto mt-4 w-[calc(100%-2rem)] max-w-5xl">
         <nav
           aria-label="Điều hướng chính"
           className={cn(
@@ -65,12 +65,12 @@ export function LandingNav() {
             </span>
           </Link>
 
-          <ul className="hidden items-center gap-1 md:flex">
+          <ul className="hidden items-center gap-1 lg:flex">
             {LINKS.map((link) => (
               <li key={link.href}>
                 <Link
                   href={link.href}
-                  className="rounded-full px-3.5 py-2 text-sm font-medium text-muted-foreground transition-colors duration-300 hover:bg-white/5 hover:text-foreground"
+                  className="rounded-full px-3.5 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-300 hover:bg-white/5 hover:text-foreground"
                 >
                   {link.label}
                 </Link>
